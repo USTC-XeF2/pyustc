@@ -4,9 +4,10 @@
 
 1) 直接用已保存的 Token/OpenID:
      VENUE_TOKEN=... VENUE_OPEN_ID=... python examples/venue_booking.py
-2) 交互式 CAS 账密登录, 自动换取 token:
+2) 交互式 CAS 账密登录（仅在场馆服务仍签发 token 时可用）:
      python examples/venue_booking.py
 
+若场馆服务要求通过微信绑定，本示例会停止，不会查询本人资料或订单。
 本示例仅使用只读接口: 个人信息、订单、运动项目列表、场馆日视图。
 """
 
@@ -15,7 +16,11 @@ import os
 from getpass import getpass
 from typing import Any, cast
 
-from pyustc.venue_booking.core.auth import cas_login, login_with_token
+from pyustc.venue_booking.core.auth import (
+    VenueAuthenticationError,
+    cas_login,
+    login_with_token,
+)
 from pyustc.venue_booking.core.client import USTCSportClient
 from pyustc.venue_booking.personal import profile
 from pyustc.venue_booking.venue.query import sport_index, venue_daily
@@ -57,4 +62,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except VenueAuthenticationError as exc:
+        raise SystemExit(str(exc)) from None
