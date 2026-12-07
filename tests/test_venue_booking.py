@@ -4,11 +4,15 @@ import asyncio
 import base64
 import json
 import os
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from typing import Any, cast
 
 import httpx
+import pytest
 
+import pyustc
+from pyustc.venue_booking.core import auth
 from pyustc.venue_booking.core.client import USTCSportClient
 from pyustc.venue_booking.core.sign import build_sign
 
@@ -105,3 +109,107 @@ def test_parse_honeypot() -> None:
 
     parsed = asyncio.run(scenario())
     assert parsed["code"] == HONEYPOT_CODE
+
+
+class _SportLoginClient:
+    def __init__(self, cas: dict[str, Any], join: dict[str, Any] | None) -> None:
+        self.cas = cas
+        self.join = join
+        self.token = ""
+        self.open_id = ""
+        self.closed = False
+        self.join_called = False
+
+    async def login_cas(self, ticket: str) -> dict[str, Any]:
+        assert ticket == "mock-ticket"
+        return self.cas
+
+    async def login_join(
+        self, ci: dict[str, Any], pi: dict[str, Any], cp: dict[str, Any]
+    ) -> dict[str, Any]:
+        self.join_called = True
+        assert self.join is not None, "a binding or rejection response must not trigger login_join"
+        return self.join
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+def _mock_venue_login(
+    patch: pytest.MonkeyPatch,
+    cas: dict[str, Any],
+    join: dict[str, Any] | None = None,
+) -> _SportLoginClient:
+    class FakeCas:
+        async def get_ticket(self, url: str) -> str:
+            assert url == "https://sport.ustc.edu.cn/mp/cas"
+            return "mock-ticket"
+
+    @asynccontextmanager
+    async def login_by_pwd(username: str, password: str) -> AsyncIterator[FakeCas]:
+        yield FakeCas()
+
+    client = _SportLoginClient(cas, join)
+    patch.setattr(pyustc.CASClient, "login_by_pwd", staticmethod(login_by_pwd))
+    patch.setattr(auth, "USTCSportClient", lambda: client)
+    return client
+
+
+@pytest.mark.parametrize(
+    ("cas", "join", "message"),
+    [
+        (
+            {"code": 0, "data": {"cas_info": {"bind_token": "private-marker"}, "cas_player": {"open_id": "oid"}}},
+            None,
+            "微信绑定凭证",
+        ),
+        ({"code": 0, "data": {}}, None, "未签发登录 token"),
+        ({"code": 0, "data": {"token": "   "}}, None, "未签发登录 token"),
+        (
+            {"code": 0, "data": {"cas_player": {"open_id": "oid"}}},
+            {"code": 999, "message": "private-marker"},
+            "未签发登录 token",
+        ),
+        ({"code": 401, "message": "private-marker", "token": "not-valid"}, None, "拒绝登录"),
+    ],
+)
+def test_cas_login_fails_and_closes_without_valid_venue_token(
+    monkeypatch: pytest.MonkeyPatch,
+    cas: dict[str, Any],
+    join: dict[str, Any] | None,
+    message: str,
+) -> None:
+    client = _mock_venue_login(monkeypatch, cas, join)
+    with pytest.raises(auth.VenueAuthenticationError, match=message) as result:
+        asyncio.run(auth.cas_login("mock-user", "mock-password"))
+    assert "private-marker" not in str(result.value)
+    assert client.closed
+
+
+@pytest.mark.parametrize("legacy_join", [False, True])
+def test_cas_login_returns_an_open_authenticated_client(
+    monkeypatch: pytest.MonkeyPatch, legacy_join: bool
+) -> None:
+    data: dict[str, Any] = {"cas_player": {"open_id": "oid"}}
+    if legacy_join:
+        client = _mock_venue_login(
+            monkeypatch, {"code": 0, "data": data}, {"code": 0, "data": {"token": "tok"}}
+        )
+    else:
+        client = _mock_venue_login(monkeypatch, {"code": 0, "data": {**data, "token": "tok"}})
+    result = asyncio.run(auth.cas_login("mock-user", "mock-password"))
+    assert (result.token, result.open_id) == ("tok", "oid")
+    assert not client.closed
+    assert client.join_called is legacy_join
+
+
+def test_cas_login_cancellation_closes_unreturned_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _mock_venue_login(monkeypatch, {})
+
+    async def cancel(_ticket: str) -> dict[str, Any]:
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(client, "login_cas", cancel)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(auth.cas_login("mock-user", "mock-password"))
+    assert client.closed
