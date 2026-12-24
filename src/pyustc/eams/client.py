@@ -17,6 +17,22 @@ from .adjust import CourseAdjustmentSystem
 from .select import CourseSelectionSystem
 
 _ua = generate(device="desktop")
+_STUDENT_ID_PATTERNS = (
+    re.compile(r"\bvar\s+studentId\s*=\s*['\"]?(\d+)['\"]?\s*;"),
+    re.compile(r"\bvar\s+dataId\s*=\s*['\"]?(\d+)['\"]?\s*;"),
+    re.compile(r"\bcurrentURI\s*=\s*['\"]/for-std/course-table/info/(\d+)['\"]"),
+)
+
+
+def _parse_student_id(text: str) -> int | None:
+    """Extract the internal EAMS student id from the course-table page."""
+    for pattern in _STUDENT_ID_PATTERNS:
+        match = pattern.search(text)
+        if match:
+            value = int(match.group(1))
+            if value > 0:
+                return value
+    return None
 
 
 class Season(StrEnum):
@@ -115,10 +131,10 @@ class EAMSClient:
             raise RuntimeError("Failed to get course table")
 
         text = results[0].text
-        match = re.search(r"var\sstudentId\s=\s(\d+);", text)
-        if not match or not match.group(1).isdigit():
+        student_id = _parse_student_id(text)
+        if student_id is None:
             raise RuntimeError("Failed to get student id")
-        self._student_id = int(match.group(1))
+        self._student_id = student_id
 
         matches = re.finditer(r'<option([^>]*)value="(\d+)"[^>]*>(.+?)</option>', text)
         for match in matches:
