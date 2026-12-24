@@ -116,6 +116,14 @@ class EAMSClient:
 
         student_id = results[0].url.path.split("/")[-1]
         if not student_id.isdigit():
+            # EAMS 可能不再重定向到 /for-std/course-table/info/<id>，
+            # 而是直接返回课表页，此时学号在页面脚本里。
+            text = results[0].text
+            match = re.search(r"var\s+studentId\s*=\s*(\d+)", text) or re.search(
+                r"/for-std/course-table/info/(\d+)", text
+            )
+            student_id = match.group(1) if match else ""
+        if not student_id.isdigit():
             raise RuntimeError("Failed to get student id")
         self._student_id = int(student_id)
 
