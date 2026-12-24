@@ -1,6 +1,6 @@
 [project]
 name = "pyustc"
-version = "1.2.1"
+version = "1.2.2"
 description = "A Python package that allows for quick use of USTC network services"
 readme = "README.md"
 authors = [
@@ -8,9 +8,9 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "httpx>=0.28.1,<0.29",
-    "pycryptodome>=3.23.0,<4",
-    "ua-generator>=2.1.4,<3",
+    "httpx>=0.29,<0.30",
+    "pycryptodome>=4.8,<5",
+    "ua-generator>=2.1,<3",
 ]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -26,9 +26,9 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "pyright>=1.1.411",
-    "pytest>=9.1.1",
-    "ruff>=0.16.5",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
 ]
 
 [project.urls]
