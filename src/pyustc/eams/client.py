@@ -114,14 +114,13 @@ class EAMSClient:
         if not all(res.is_success for res in results):
             raise RuntimeError("Failed to get course table")
 
-        student_id = results[0].url.path.split("/")[-1]
-        if not student_id.isdigit():
+        text = results[0].text
+        match = re.search(r"var\sstudentId\s=\s(\d+);", text)
+        if not match or not match.group(1).isdigit():
             raise RuntimeError("Failed to get student id")
-        self._student_id = int(student_id)
+        self._student_id = int(match.group(1))
 
-        matches = re.finditer(
-            r'<option([^>]*)value="(\d+)"[^>]*>(.+?)</option>', results[0].text
-        )
+        matches = re.finditer(r'<option([^>]*)value="(\d+)"[^>]*>(.+?)</option>', text)
         for match in matches:
             full_attr = match.group(1)
             value = int(match.group(2))
