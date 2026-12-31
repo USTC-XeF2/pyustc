@@ -32,6 +32,21 @@ async def order_result(client: USTCSportClient, order_no: str) -> dict[str, Any]
     return await client.get("/order/result/", {"order_no": order_no})
 
 
+async def order_detail(client: USTCSportClient, order_no: str) -> dict[str, Any]:
+    """查询订单详情(按路径参数获取单个订单).
+
+    与 ``order_result`` (``GET /order/result/?order_no=...``) 是不同的后端路由.
+
+    Args:
+        client: 已登录场馆服务的 ``USTCSportClient`` (需有效 ``token``).
+        order_no: 订单号, 拼入 URL 路径 ``/order/{order_no}``.
+
+    Returns:
+        ``{code, message, data}`` 响应字典; 未登录时服务端返回 ``{"code": 401, "message": "请登录"}``.
+    """
+    return await client.get(f"/order/{order_no}")
+
+
 async def my_current(client: USTCSportClient) -> dict[str, Any]:
     """个人信息"""
     return await client.get("/my/current")
